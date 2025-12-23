@@ -1,0 +1,354 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Driver Portal</title>
+
+<style>
+body{font-family:Arial;margin:0;background:#f5f5f5}
+.container{max-width:520px;margin:auto;padding:15px}
+.card{background:#fff;padding:15px;border-radius:10px;margin-bottom:15px;box-shadow:0 1px 6px rgba(0,0,0,.06)}
+h2{margin:5px 0 10px}
+label{font-weight:600;margin-top:10px;display:block}
+input,select,button{width:100%;padding:10px;margin-top:6px;border-radius:8px;border:1px solid #ddd;box-sizing:border-box}
+button{background:#0b5ed7;color:#fff;border:none;cursor:pointer}
+button:disabled{opacity:.6;cursor:not-allowed}
+.hidden{display:none}
+hr{border:none;border-top:1px solid #eee;margin:12px 0}
+
+.notice{margin-top:10px;padding:10px;border-radius:8px}
+.ok{background:#e8fff1;border:1px solid #b7f3cf}
+.err{background:#fff0f0;border:1px solid #ffcccc}
+
+.job{border-top:1px solid #eee;padding:10px 0}
+.badge{padding:3px 8px;border-radius:999px;font-size:12px;display:inline-block;margin-left:6px}
+.paid{background:#198754;color:#fff}
+.unpaid{background:#dc3545;color:#fff}
+
+.kpis{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:10px}
+.kpi{background:#f8f9fa;border:1px solid #eee;border-radius:10px;padding:10px}
+.kpi b{display:block;font-size:12px;color:#555;margin-bottom:4px}
+.kpi span{font-size:18px}
+</style>
+</head>
+
+<body>
+<div class="container">
+
+<!-- ================= JOB ENTRY ================= -->
+<div class="card">
+  <h2>New Job</h2>
+
+  <label>Driver</label>
+  <select id="driver" onchange="toggleDriverOther()">
+    <option value="">Select</option>
+    <option>Syed</option><option>Armaan</option><option>Imran</option>
+    <option>Habib</option><option>Ismail</option><option>Moiz</option>
+    <option>Amir</option><option>Khurram</option><option>Asad</option>
+    <option>Sami</option>
+    <option>Other</option>
+  </select>
+  <input id="driver_other" class="hidden" placeholder="Enter Driver Name">
+
+  <label>Job Date & Time</label>
+  <input type="datetime-local" id="job_datetime">
+
+  <label>Customer Name</label>
+  <input id="customer_name" placeholder="Customer name">
+
+  <label>Pickup</label>
+  <input id="pickup" placeholder="Pickup address">
+
+  <label>Dropoff</label>
+  <input id="dropoff" placeholder="Dropoff address">
+
+  <label>Vehicle Type</label>
+  <select id="vehicle_type">
+    <option>Sedan</option><option>SUV</option><option>VAN</option><option>Sprinter</option><option>Other</option>
+  </select>
+
+  <label>Vendor</label>
+  <select id="vendor" onchange="toggleVendorOther()">
+    <option value="">Select</option>
+    <option>Transfeero</option><option>Welcome</option><option>Viator</option>
+    <option>Whatsapp</option><option>Syed Account</option>
+    <option>Other</option>
+  </select>
+  <input id="vendor_other" class="hidden" placeholder="Enter Vendor Name">
+
+  <label>Payment Type</label>
+  <select id="payment_type" onchange="toggleCollect()">
+    <option>Account</option>
+    <option>Collect</option>
+  </select>
+
+  <div id="collect_box" class="hidden">
+    <label>Commission?</label>
+    <select id="commission_yesno" onchange="toggleCommissionAmount()">
+      <option>No</option><option>Yes</option>
+    </select>
+    <input id="commission_amount" class="hidden" type="number" inputmode="decimal" placeholder="Commission Amount">
+  </div>
+
+  <label>Driver Pay</label>
+  <input type="number" inputmode="decimal" id="driver_pay" placeholder="Amount">
+
+  <label>Notes (optional)</label>
+  <input id="notes" placeholder="Notes">
+
+  <button id="submitBtn" onclick="submitJob()">Submit Job</button>
+  <div id="entry_msg"></div>
+</div>
+
+<!-- ================= VIEW JOBS ================= -->
+<div class="card">
+  <h2>View My Jobs</h2>
+
+  <label>Enter 4-digit PIN</label>
+  <input type="password" id="pin" maxlength="4" inputmode="numeric" placeholder="PIN">
+
+  <button onclick="loadJobs()">View Jobs</button>
+
+  <div id="summary" class="kpis hidden"></div>
+  <div id="jobs"></div>
+</div>
+
+</div>
+
+<script>
+const API_URL = "https://script.google.com/macros/s/AKfycbyjErqrMyrv42Z4NtZiMB964I6SF4cPoCHQ7vCEFu5xaXC3NrZNgO3l11VAD0v58Ksapw/exec";
+
+/* ---------- UI helpers ---------- */
+function toggleDriverOther(){
+  const v = driver.value;
+  driver_other.classList.toggle("hidden", v !== "Other");
+}
+function toggleVendorOther(){
+  const v = vendor.value;
+  vendor_other.classList.toggle("hidden", v !== "Other");
+}
+function toggleCollect(){
+  const isCollect = payment_type.value === "Collect";
+  collect_box.classList.toggle("hidden", !isCollect);
+  if(!isCollect){
+    commission_yesno.value = "No";
+    commission_amount.value = "";
+    commission_amount.classList.add("hidden");
+  }
+}
+function toggleCommissionAmount(){
+  commission_amount.classList.toggle("hidden", commission_yesno.value !== "Yes");
+  if(commission_yesno.value !== "Yes") commission_amount.value = "";
+}
+
+function showMsg(el, text, ok=true){
+  el.className = "notice " + (ok ? "ok" : "err");
+  el.innerText = text;
+}
+
+/* ---------- Idempotency (no duplicate submissions) ---------- */
+function genSubmissionId(){
+  // Stable-ish unique id
+  const r = (crypto && crypto.getRandomValues) ? crypto.getRandomValues(new Uint32Array(2)) : [Math.random()*1e9, Math.random()*1e9];
+  return "SUB-" + Date.now() + "-" + Math.floor(r[0]) + "-" + Math.floor(r[1]);
+}
+function getPendingSubmissionId(){
+  return localStorage.getItem("pending_submission_id") || "";
+}
+function setPendingSubmissionId(id){
+  localStorage.setItem("pending_submission_id", id);
+}
+function clearPendingSubmissionId(){
+  localStorage.removeItem("pending_submission_id");
+}
+
+/* ---------- Validate minimal form ---------- */
+function validateEntry(){
+  const d = driver.value;
+  const driverName = (d === "Other") ? driver_other.value.trim() : d.trim();
+  if(!driverName) return "Please select/enter Driver";
+  if(!job_datetime.value) return "Please select Job Date & Time";
+  if(!customer_name.value.trim()) return "Please enter Customer Name";
+  if(!pickup.value.trim()) return "Please enter Pickup";
+  if(!dropoff.value.trim()) return "Please enter Dropoff";
+  const v = vendor.value;
+  const vendorName = (v === "Other") ? vendor_other.value.trim() : v.trim();
+  if(!vendorName) return "Please select/enter Vendor";
+  if(!driver_pay.value || Number(driver_pay.value) <= 0) return "Please enter Driver Pay";
+  if(payment_type.value === "Collect" && commission_yesno.value === "Yes" && Number(commission_amount.value || 0) <= 0){
+    return "Please enter Commission Amount";
+  }
+  return "";
+}
+
+/* ---------- Submit job (improved UX + duplicate protection) ---------- */
+async function submitJob(){
+  const btn = submitBtn;
+  const msg = entry_msg;
+  msg.className = "";
+  msg.innerText = "";
+
+  const err = validateEntry();
+  if(err){
+    showMsg(msg, "❌ " + err, false);
+    return;
+  }
+
+  // Disable/hide button immediately to prevent double taps
+  btn.disabled = true;
+  btn.style.display = "none";
+  showMsg(msg, "Submitting...", true);
+
+  // Reuse pending submission id if a previous submit was in-flight
+  let submissionId = getPendingSubmissionId();
+  if(!submissionId){
+    submissionId = genSubmissionId();
+    setPendingSubmissionId(submissionId);
+  }
+
+  const payload = {
+    action: "create_job",
+    data: {
+      submission_id: submissionId,
+      driver_name: driver.value,
+      driver_other: driver_other.value,
+      job_datetime: job_datetime.value,
+      customer_name: customer_name.value,
+      pickup: pickup.value,
+      dropoff: dropoff.value,
+      vehicle_type: vehicle_type.value,
+      vendor_name: vendor.value,
+      vendor_other: vendor_other.value,
+      payment_type: payment_type.value,
+      collect_commission: payment_type.value === "Collect" ? commission_yesno.value : "No",
+      commission_amount: payment_type.value === "Collect" ? commission_amount.value : "",
+      driver_pay: driver_pay.value,
+      notes: notes.value
+    }
+  };
+
+  try{
+    const r = await fetch(API_URL, { method:"POST", body: JSON.stringify(payload) });
+    const j = await r.json();
+
+    if(j.status === "ok"){
+      // Clear pending id on success so next submit becomes a new job
+      clearPendingSubmissionId();
+
+      const jobId = j.job_id ? ` (${j.job_id})` : "";
+      showMsg(msg, "✅ Booking has been submitted successfully" + jobId, true);
+
+      // Reset form to avoid duplicates
+      driver.value = "";
+      driver_other.value = "";
+      job_datetime.value = "";
+      customer_name.value = "";
+      pickup.value = "";
+      dropoff.value = "";
+      vehicle_type.value = "Sedan";
+      vendor.value = "";
+      vendor_other.value = "";
+      payment_type.value = "Account";
+      commission_yesno.value = "No";
+      commission_amount.value = "";
+      driver_pay.value = "";
+      notes.value = "";
+
+      // Hide conditional fields
+      driver_other.classList.add("hidden");
+      vendor_other.classList.add("hidden");
+      collect_box.classList.add("hidden");
+      commission_amount.classList.add("hidden");
+
+      // Re-enable button after short delay
+      setTimeout(() => {
+        btn.style.display = "block";
+        btn.disabled = false;
+      }, 1500);
+
+    } else {
+      // Keep the pending submission id so retry won’t create duplicates
+      showMsg(msg, "❌ " + (j.message || "Error saving job"), false);
+      btn.style.display = "block";
+      btn.disabled = false;
+    }
+  } catch(e){
+    // Keep pending id so retry won't duplicate
+    showMsg(msg, "❌ Network error: " + e.message, false);
+    btn.style.display = "block";
+    btn.disabled = false;
+  }
+}
+
+/* ---------- View jobs (PIN required) ---------- */
+function money(n){
+  const x = Number(n || 0);
+  return x.toFixed(2);
+}
+
+async function loadJobs(){
+  jobs.innerHTML = "Loading...";
+  summary.classList.add("hidden");
+  summary.innerHTML = "";
+
+  const p = (pin.value || "").trim();
+  if(!p){
+    jobs.innerHTML = "<div class='notice err'>❌ PIN required</div>";
+    return;
+  }
+
+  try{
+    const r = await fetch(API_URL, { method:"POST", body: JSON.stringify({ action:"driver_view_jobs", data:{ pin:p } }) });
+    const j = await r.json();
+
+    if(j.status !== "ok"){
+      jobs.innerHTML = "<div class='notice err'>❌ " + (j.message || "Error") + "</div>";
+      return;
+    }
+
+    const list = j.jobs || [];
+    if(list.length === 0){
+      jobs.innerHTML = "<div class='notice ok'>No jobs found.</div>";
+      return;
+    }
+
+    let total = 0, paid = 0, unpaid = 0;
+    let html = "";
+
+    list.forEach(x=>{
+      const pay = Number(x.driver_pay || 0);
+      total += pay;
+      if(x.driver_paid_status === "Paid") paid += pay;
+      else unpaid += pay;
+
+      html += `
+        <div class="job">
+          <b>${x.job_datetime || ""}</b>
+          ${x.driver_paid_status ? `<span class="badge ${x.driver_paid_status==="Paid"?"paid":"unpaid"}">${x.driver_paid_status}</span>` : ""}
+          <div>${x.customer_name || ""}</div>
+          <div>${x.pickup || ""} → ${x.dropoff || ""}</div>
+          <div>Vendor: ${x.vendor_name || ""} • Type: ${x.payment_type || ""}</div>
+          <div>Driver Pay: $${money(x.driver_pay)}</div>
+        </div>
+      `;
+    });
+
+    summary.classList.remove("hidden");
+    summary.innerHTML = `
+      <div class="kpi"><b>Total Jobs</b><span>${list.length}</span></div>
+      <div class="kpi"><b>Total Earnings</b><span>$${money(total)}</span></div>
+      <div class="kpi"><b>Paid</b><span>$${money(paid)}</span></div>
+      <div class="kpi"><b>Unpaid</b><span>$${money(unpaid)}</span></div>
+    `;
+
+    jobs.innerHTML = html;
+
+  } catch(e){
+    jobs.innerHTML = "<div class='notice err'>❌ Network error: " + e.message + "</div>";
+  }
+}
+</script>
+
+</body>
+</html>
