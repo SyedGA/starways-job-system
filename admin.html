@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Admin Panel</title>
+
+<style>
+body{font-family:Arial;margin:0;background:#f1f3f5}
+.container{max-width:1400px;margin:auto;padding:15px}
+.card{background:#fff;padding:15px;border-radius:8px;margin-bottom:15px}
+h2{margin:0 0 10px}
+.filters{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{border:1px solid #ddd;padding:6px;vertical-align:top}
+th{background:#f8f9fa}
+input,select,button{padding:6px;width:100%}
+button{background:#0b5ed7;color:#fff;border:none;border-radius:4px;cursor:pointer}
+button.small{padding:5px 8px;font-size:12px;width:auto}
+.kpi{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin-top:10px}
+.kpi div{background:#f8f9fa;padding:10px;border-radius:6px;font-weight:bold}
+.hidden{display:none}
+</style>
+</head>
+
+<body>
+<div class="container">
+
+<!-- ================= DRIVER SUMMARY ================= -->
+<div class="card">
+<h2>Driver Summary</h2>
+
+<div class="filters">
+  <div>
+    <label>Driver</label>
+    <select id="s_driver" onchange="toggleSummaryOther()">
+      <option value="">Select Driver</option>
+      <option>Syed</option><option>Armaan</option><option>Imran</option>
+      <option>Habib</option><option>Ismail</option><option>Moiz</option>
+      <option>Amir</option><option>Khurram</option><option>Asad</option>
+      <option>Sami</option>
+      <option value="Other">Other</option>
+    </select>
+    <input id="s_driver_other" class="hidden" placeholder="Enter Driver Name">
+  </div>
+
+  <div>
+    <label>From Date</label>
+    <input type="date" id="s_from">
+  </div>
+
+  <div>
+    <label>To Date</label>
+    <input type="date" id="s_to">
+  </div>
+</div>
+
+<br>
+<button onclick="loadDriverSummary()">📊 View Summary</button>
+<div id="summary_box" class="kpi"></div>
+</div>
+
+<!-- ================= JOB FILTERS ================= -->
+<div class="card">
+<h2>Job Filters</h2>
+
+<div class="filters">
+  <div>
+    <label>Driver</label>
+    <select id="f_driver" onchange="toggleFilterOther()">
+      <option value="All">All Drivers</option>
+      <option>Syed</option><option>Armaan</option><option>Imran</option>
+      <option>Habib</option><option>Ismail</option><option>Moiz</option>
+      <option>Amir</option><option>Khurram</option><option>Asad</option>
+      <option>Sami</option>
+      <option value="Other">Other</option>
+    </select>
+    <input id="f_driver_other" class="hidden" placeholder="Enter Driver Name">
+  </div>
+
+  <div>
+    <label>Driver Paid Status</label>
+    <select id="f_paid">
+      <option value="All">All</option>
+      <option value="Paid">Paid</option>
+      <option value="Unpaid">Unpaid</option>
+    </select>
+  </div>
+
+  <div>
+    <label>From Date</label>
+    <input type="date" id="f_from">
+  </div>
+
+  <div>
+    <label>To Date</label>
+    <input type="date" id="f_to">
+  </div>
+</div>
+
+<br>
+<button onclick="loadJobs()">🔍 Apply Filters</button>
+<div id="msg"></div>
+</div>
+
+<!-- ================= JOB TABLE ================= -->
+<div class="card">
+<table>
+<thead>
+<tr>
+<th>Job ID</th>
+<th>Date & Time</th>
+<th>Driver</th>
+<th>Customer</th>
+<th>Pickup → Dropoff</th>
+<th>Vehicle</th>
+<th>Vendor</th>
+<th>Type</th>
+<th>Commission</th>
+<th>Driver Pay</th>
+<th>Driver Paid</th>
+<th>Vendor Receivable</th>
+<th>Vendor Paid</th>
+<th>Profit</th>
+<th>Save</th>
+</tr>
+</thead>
+<tbody id="rows"></tbody>
+</table>
+</div>
+
+</div>
+
+<script>
+const API_URL = "https://script.google.com/macros/s/AKfycbyjErqrMyrv42Z4NtZiMB964I6SF4cPoCHQ7vCEFu5xaXC3NrZNgO3l11VAD0v58Ksapw/exec";
+
+/* ===== Helpers ===== */
+function getFilterDriver(){
+  return f_driver.value==="Other" ? f_driver_other.value.trim() : f_driver.value;
+}
+function getSummaryDriver(){
+  return s_driver.value==="Other" ? s_driver_other.value.trim() : s_driver.value;
+}
+function toggleFilterOther(){
+  f_driver_other.classList.toggle("hidden", f_driver.value!=="Other");
+}
+function toggleSummaryOther(){
+  s_driver_other.classList.toggle("hidden", s_driver.value!=="Other");
+}
+
+/* ===== Driver Summary ===== */
+async function loadDriverSummary(){
+  const driver=getSummaryDriver();
+  if(!driver){ summary_box.innerHTML="❌ Select or enter driver"; return; }
+
+  summary_box.innerHTML="Loading...";
+
+  const payload={
+    action:"admin_driver_summary",
+    data:{
+      driver:driver,
+      from_date:s_from.value,
+      to_date:s_to.value
+    }
+  };
+
+  const r=await fetch(API_URL,{method:"POST",body:JSON.stringify(payload)});
+  const j=await r.json();
+  if(j.status!=="ok"){ summary_box.innerHTML="❌ "+j.message; return; }
+
+  const s=j.summary;
+  summary_box.innerHTML=`
+    <div>Total Jobs<br>${s.total_jobs}</div>
+    <div>Total Work Value<br>${s.total_work_value}</div>
+    <div>Total Driver Pay<br>${s.total_driver_pay}</div>
+    <div>Total Profit<br>${s.total_profit}</div>
+    <div>Paid Amount<br>${s.paid_amount}</div>
+    <div>Unpaid Amount<br>${s.unpaid_amount}</div>
+  `;
+}
+
+/* ===== Load Jobs ===== */
+async function loadJobs(){
+  msg.innerHTML="Loading...";
+
+  const payload={
+    action:"admin_list_jobs",
+    data:{
+      driver:getFilterDriver(),
+      paid_status:f_paid.value,
+      from_date:f_from.value,
+      to_date:f_to.value
+    }
+  };
+
+  const r=await fetch(API_URL,{method:"POST",body:JSON.stringify(payload)});
+  const j=await r.json();
+  if(j.status!=="ok"){ msg.innerHTML="❌ "+j.message; return; }
+
+  msg.innerHTML=`✅ ${j.jobs.length} job(s) found`;
+  renderJobs(j.jobs);
+}
+
+function renderJobs(jobs){
+  rows.innerHTML="";
+  jobs.forEach(j=>{
+    const tr=document.createElement("tr");
+    tr.innerHTML=`
+      <td>${j.job_id}</td>
+      <td>${j.job_datetime}</td>
+      <td>${j.driver_name}</td>
+      <td>${j.customer_name}</td>
+      <td>${j.pickup} → ${j.dropoff}</td>
+      <td>${j.vehicle_type}</td>
+      <td>${j.vendor_name}</td>
+      <td>${j.payment_type}</td>
+      <td>${j.collect_commission==="Yes"?j.commission_amount:"-"}</td>
+      <td>${j.driver_pay}</td>
+
+      <td>
+        <select id="dp_${j.job_id}">
+          <option ${j.driver_paid_status==="Unpaid"?"selected":""}>Unpaid</option>
+          <option ${j.driver_paid_status==="Paid"?"selected":""}>Paid</option>
+        </select>
+      </td>
+
+      <td>
+        <input id="vr_${j.job_id}" type="number" value="${j.vendor_receivable||""}">
+      </td>
+
+      <td>
+        <select id="vp_${j.job_id}">
+          <option ${j.vendor_paid_status==="Unpaid"?"selected":""}>Unpaid</option>
+          <option ${j.vendor_paid_status==="Paid"?"selected":""}>Paid</option>
+        </select>
+      </td>
+
+      <td>${j.net_profit||""}</td>
+
+      <td>
+        <button class="small" onclick="saveJob('${j.job_id}')">Save</button>
+      </td>
+    `;
+    rows.appendChild(tr);
+  });
+}
+
+/* ===== Update Job ===== */
+async function saveJob(jobId){
+  const payload={
+    action:"admin_update_payment",
+    data:{
+      job_id:jobId,
+      driver_paid_status:document.getElementById("dp_"+jobId).value,
+      vendor_paid_status:document.getElementById("vp_"+jobId).value,
+      vendor_receivable:document.getElementById("vr_"+jobId).value
+    }
+  };
+
+  const r=await fetch(API_URL,{method:"POST",body:JSON.stringify(payload)});
+  const j=await r.json();
+  msg.innerHTML=j.status==="ok"?"✅ Updated":"❌ "+j.message;
+}
+</script>
+
+</body>
+</html>
